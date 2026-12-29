@@ -50,7 +50,7 @@ nsp('homebrew.nsp',[(A,1),(B,3)]); nsp('ticket.nsp',[(B,1)],tik=True); nsp('estr
 class Server:
     def __init__(s,root=PC): s.port=free(); s.root=root; s.start()
     def start(s):
-        s.p=subprocess.Popen([os.environ.get('SERVIDOR',here+'/ServidorTeste.exe'),s.root,str(s.port)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        s.p=subprocess.Popen([*os.environ.get('SERVIDOR',here+'/ServidorTeste.exe').split('|'),s.root,str(s.port)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         while b'PRONTO' not in s.p.stdout.readline(): pass
         threading.Thread(target=lambda:s.p.stdout.read(),daemon=True).start()
     def kill(s): s.p.kill(); s.p.wait()
