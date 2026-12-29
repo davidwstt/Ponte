@@ -40,7 +40,8 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET := ponte
 APP_TITLE := Ponte
 APP_AUTHOR := Davidwstt
-APP_VERSION := 1.5
+# a versão mora num lugar só: core/versao.h
+APP_VERSION := $(shell sed -n 's/^\#define PONTE_VERSION "\(.*\)"/\1/p' $(or $(TOPDIR),$(CURDIR))/core/versao.h)
 BUILD		:=	build
 SOURCES := app core terceiros
 DATA		:=	data
@@ -52,7 +53,7 @@ INCLUDES := core
 #---------------------------------------------------------------------------------
 ARCH	:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
-CFLAGS	:=	-g -Wall -O3 -ffunction-sections -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DNDEBUG -DPONTE_VERSION=\"$(APP_VERSION)\" -ffile-prefix-map=$(TOPDIR)=. -Wno-misleading-indentation -Wno-unused-function \
+CFLAGS	:=	-g -Wall -O3 -ffunction-sections -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DNDEBUG -ffile-prefix-map=$(TOPDIR)=. -Wno-misleading-indentation -Wno-unused-function \
 			$(ARCH) $(DEFINES)
 
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__
@@ -208,7 +209,7 @@ endif
 
 $(OUTPUT).elf	:	$(OFILES)
 
-$(OFILES_SRC)	: $(HFILES_BIN)
+$(OFILES_SRC)	: $(HFILES_BIN) $(TOPDIR)/Makefile
 
 #---------------------------------------------------------------------------------
 # you need a rule like this for each extension you use as binary data

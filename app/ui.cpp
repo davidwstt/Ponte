@@ -13,6 +13,7 @@ App::App() {
         std::string s((size_t)i.size, 0); plat::read(f, 0, &s[0], s.size()); plat::close(f);
         auto c = s.find(':'); if (c != std::string::npos) { host.addr = s.substr(0, c); host.port = atoi(s.c_str() + c + 1); if (host.port < 1 || host.port > 65535) host.port = 2121; }
         auto l = s.find("\nlang="); if (l != std::string::npos) for (int i = 0; i < L_COUNT; i++) if (s.compare(l + 6, 2, LangCode[i]) == 0) g_lang = i;
+        auto u = s.find("\npular="); if (u != std::string::npos) noUpdate = s.substr(u + 7, s.find('\n', u + 7) - u - 7);
         hide = s.find("\nocultar=0") == std::string::npos;
     }
     resetEngine();
@@ -62,12 +63,12 @@ void App::lookForUpdate() {
     if (!https || self.empty() || uth.joinable()) return;
     Update::recover(self);
     uth = std::thread([this] {
-        try { if (fresh.check([this](const std::string& u, std::string& o, size_t m) { return https(u, o, m, ush); })) { logf("Versão nova no site: %s (esta é a %s).", fresh.version.c_str(), PONTE_VERSION); found = 1; } }
+        try { if (fresh.check([this](const std::string& u, std::string& o, size_t m) { return https(u, o, m, ush); }, self, noUpdate)) { logf("Versão nova no site: %s (esta é a %s).", fresh.version.c_str(), PONTE_VERSION); found = 1; } }
         catch (std::exception& x) { logf("Atualização: %s", x.what()); }
     });
 }
 void App::saveHost() {
-    std::string e, s = host.addr + ":" + std::to_string(host.port) + "\nlang=" + LangCode[g_lang] + "\nocultar=" + (hide ? "1" : "0") + "\n"; plat::mkdirs("/switch/ponte");
+    std::string e, s = host.addr + ":" + std::to_string(host.port) + "\nlang=" + LangCode[g_lang] + "\nocultar=" + (hide ? "1" : "0") + "\n" + (noUpdate.empty() ? "" : "pular=" + noUpdate + "\n"); plat::mkdirs("/switch/ponte");
     if (auto f = plat::open(CFG, (int64_t)s.size(), true, e)) { plat::write(f, 0, s.data(), s.size(), e); plat::flush(f); plat::close(f); }
 }
 void App::start(const std::string& what, std::function<void()> work, std::function<void()> done) {
@@ -186,7 +187,7 @@ bool App::update(uint32_t k) {
         break;
     case AskUpdate:
         if (k & (K_UP | K_DOWN)) menu ^= 1;
-        if ((k & K_B) || ((k & K_A) && menu)) screen = before;
+        if ((k & K_B) || ((k & K_A) && menu)) { screen = before; noUpdate = fresh.version; saveHost(); }   // recusou: não pergunta mais desta versão
         else if (k & K_A) { ush.cancel = false; start(tr("Baixando a versão %s...", fresh.version.c_str()), [this] { fresh.install([this](const std::string& u, std::string& o, size_t m) { return https(u, o, m, ush); }, self); }, [this] {
             if (failure.empty()) { logf("Atualizada para a %s.", fresh.version.c_str()); screen = Updated; } else { msg = failure; screen = before; } }); }
         break;

@@ -15,8 +15,10 @@ int main(int, char** a) {
     Update::Get get = [&](const std::string& u, std::string& o, size_t max) { if (!net) return false; o = u.find("versao.txt") != std::string::npos ? ver : body; return o.size() <= max; };
     auto txt = [&](const std::string& v) { return v + "\r\n" + sha(nro) + "\n" + std::to_string(nro.size()) + "\n"; };
     ck(Update::newer("1.10", "1.9") && Update::newer("2.0", "1.99") && Update::newer("1.4.1", "1.4") && !Update::newer("1.4", "1.4") && !Update::newer("1.3", "1.4") && !Update::newer("1.4.0", "1.4"), "compara versões");
-    Update u; ver = txt("99.0"); ck(u.check(get) && u.version == "99.0", "acha versão nova");
-    { Update x; ver = txt("0"); ck(!x.check(get), "mesma versão: nada"); ver = "<html>404</html>"; ck(!x.check(get), "página estranha: nada"); ver = "99.0\nabc\n10\n"; ck(!x.check(get), "arquivo de versão ruim: nada"); net = false; ck(!x.check(get), "sem internet: nada"); net = true; }
+    Update u; ver = txt("99.0"); ck(u.check(get, self) && u.version == "99.0", "acha versão nova");
+    { Update x; ver = txt(PONTE_VERSION); ck(!x.check(get, self), "mesma versão: nada"); ver = "<html>404</html>"; ck(!x.check(get, self), "página estranha: nada"); ver = "99.0\nabc\n10\n"; ck(!x.check(get, self), "arquivo de versão ruim: nada"); net = false; ck(!x.check(get, self), "sem internet: nada"); net = true; }
+    { Update x; ver = txt("99.0"); wr(self, nro); ck(!x.check(get, self, "", "1.4"), "já tenho o arquivo do site: não oferece, mesmo se a versão estiver errada"); wr(self, old); ck(x.check(get, self, "", "1.4"), "arquivo antigo: oferece"); }
+    { Update x; ver = txt("99.0"); ck(!x.check(get, self, "99.0"), "recusou a 99.0: não pergunta de novo"); ver = txt("99.1"); ck(x.check(get, self, "99.0"), "saiu a 99.1: pergunta"); }
     auto fails = [&](const char* n) { bool t = false; wr(self, old); try { u.install(get, self); } catch (Fatal&) { t = true; } ck(t && rd(self) == old && !plat::stat(self + ".novo").exists && !plat::stat(self + ".velho").exists, n); };
     body = nro; body[5000] ^= 1; fails("um byte errado: não troca"); body = nro.substr(0, 1000); fails("baixou pela metade: não troca"); body = nro + "a"; fails("maior que o certo: não troca"); net = false; fails("rede caiu: não troca"); net = true;
     body = nro; wr(self, old); wr(self + ".velho", "lixo"); u.install(get, self); ck(rd(self) == nro && !plat::stat(self + ".velho").exists && !plat::stat(self + ".novo").exists, "troca certa");

@@ -32,9 +32,16 @@ bool Update::parse(const std::string& t, Update& u) {
     u.version = l[0]; u.sha = l[1]; u.size = strtoull(l[2].c_str(), nullptr, 10);
     return u.size > 0x80 && u.size <= MaxNro;
 }
-bool Update::check(const Get& get) {
+static bool sameFile(const std::string& p, const Update& u) {
+    auto i = plat::stat(p); if (!i.exists || i.size != (int64_t)u.size) return false;
+    std::string e, d((size_t)i.size, 0); auto f = plat::open(p, 0, false, e); if (!f) return false;
+    bool ok = plat::read(f, 0, &d[0], d.size()) == (int64_t)d.size(); plat::close(f);
+    return ok && sha256(d.data(), d.size()) == u.sha;
+}
+bool Update::check(const Get& get, const std::string& self, const std::string& no, const std::string& mine) {
     std::string t; Update u;
-    if (!get(std::string(Site) + "versao.txt", t, 4096) || !parse(t, u) || !newer(u.version, PONTE_VERSION)) return false;
+    if (!get(std::string(Site) + "versao.txt", t, 4096) || !parse(t, u) || !newer(u.version, mine) || u.version == no) return false;
+    if (sameFile(self, u)) return false;
     *this = u; return true;
 }
 void Update::install(const Get& get, const std::string& self) const {
