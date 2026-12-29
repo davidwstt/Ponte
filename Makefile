@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET := ponte
 APP_TITLE := Ponte
 APP_AUTHOR := Davidwstt
-APP_VERSION := 1.4
+APP_VERSION := 1.5
 BUILD		:=	build
 SOURCES := app core terceiros
 DATA		:=	data

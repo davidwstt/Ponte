@@ -5,7 +5,7 @@
 #include "gfx.h"
 #include <functional>
 #include <set>
-enum : uint32_t { K_A = 1, K_B = 2, K_X = 4, K_Y = 8, K_PLUS = 16, K_UP = 32, K_DOWN = 64, K_L = 128, K_R = 256, K_MINUS = 512, K_LANG = 1024 };
+enum : uint32_t { K_A = 1, K_B = 2, K_X = 4, K_Y = 8, K_PLUS = 16, K_UP = 32, K_DOWN = 64, K_L = 128, K_R = 256, K_MINUS = 512, K_LANG = 1024, K_EYE = 2048 };
 
 class App {
 public:
@@ -30,6 +30,11 @@ private:
     std::unique_ptr<Engine> eng; std::thread th; std::atomic<bool> busy{false}; std::string failure; std::function<void()> after;
     int64_t t0 = 0, lastT = 0; uint64_t lastB = 0; double speed = 0; int64_t lastNet = 0, lastCard = 0; int netPct = 0, cardPct = 0, wifi = -2; bool copying = false, leaving = false, credit = true, connecting = false;
     Update fresh; std::thread uth; std::atomic<int> found{0}; Shared ush; Screen before = Address;   // found: 1 = achou, 2 = já perguntei
+    std::atomic<bool> gone{false}; bool hide = true;                    // esconde endereço e porta (bom para gravar vídeo)
+    std::string mask(std::string s) const;
+    // vigia: olha a pasta aberta de tempos em tempos e avisa se mudou no PC
+    struct Watch { std::thread th; std::mutex m; std::condition_variable cv; bool quit = false, fresh = false, gone = false; std::string path, seen; Host host; std::vector<Remote> list; Shared sh; } w;
+    void watch(); void folderChanged();
     void start(const std::string& what, std::function<void()> work, std::function<void()> done);
     void saveHost(); void askAddress(); void openFolder(const std::string& p, const std::string& focus = ""); void makePlan(std::vector<Remote> v);
     void toPlan(); void beginCopy(); int confl() const; void resetEngine();

@@ -58,6 +58,12 @@ static const char* const Rows[][L_COUNT] = {
 {"apareceu um arquivo com esse nome no SD, e não vou apagar sem perguntar: %s", "a file with this name appeared on the SD, and I will not delete it without asking: %s", "apareció un archivo con ese nombre en la SD y no lo borraré sin preguntar: %s", "同じ名前のファイルがSDにあります。確認なしでは削除しません: %s", "SD 卡上出现了同名文件，未经确认不会删除：%s"},
 {"o arquivo chegou diferente do original duas vezes: %s", "the file arrived different from the original twice: %s", "el archivo llegó distinto del original dos veces: %s", "ファイルが2回とも元と一致しませんでした: %s", "文件两次都与原件不一致：%s"},
 {"sem espaço no SD", "SD card is full", "sin espacio en la SD", "SDの空き容量なし", "SD 卡空间不足"},
+// ---- esconder o endereço, atualizar a pasta
+{"Conectando no PC...", "Connecting to the PC...", "Conectando al PC...", "PCに接続中...", "正在连接电脑..."},
+{"Endereço guardado: *****", "Saved address: *****", "Dirección guardada: *****", "保存済みアドレス：*****", "已保存的地址：*****"},
+{"Mostrar", "Show", "Mostrar", "表示", "显示"}, {"Esconder", "Hide", "Ocultar", "隠す", "隐藏"},
+{"Mostrar PC", "Show PC", "Mostrar PC", "PC表示", "显示电脑"}, {"Esconder PC", "Hide PC", "Ocultar PC", "PC隠す", "隐藏电脑"},
+{"Atualizar", "Refresh", "Actualizar", "更新", "刷新"},
 // ---- velocidade
 {"Quem segura agora: o Wi-Fi do Switch (sinal %d de 3).", "Limited now by: the Switch Wi-Fi (signal %d of 3).", "Lo que frena ahora: el Wi-Fi de la Switch (señal %d de 3).", "現在の制限：SwitchのWi-Fi（電波 %d / 3）", "当前瓶颈：Switch 的 Wi-Fi（信号 %d / 3）"},
 {"Quem segura agora: a rede.", "Limited now by: the network.", "Lo que frena ahora: la red.", "現在の制限：ネットワーク", "当前瓶颈：网络"},

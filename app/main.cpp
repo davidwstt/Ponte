@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
             const u64 Up = HidNpadButton_AnyUp, Dn = HidNpadButton_AnyDown; padRepeaterUpdate(&rep, held & (Up | Dn)); u64 r = padRepeaterGetButtons(&rep) | (down & (Up | Dn));
             u32 k = 0; auto m = [&](u64 b, u64 bit, u32 v) { if (b & bit) k |= v; };
             m(down, HidNpadButton_A, K_A); m(down, HidNpadButton_B, K_B); m(down, HidNpadButton_X, K_X); m(down, HidNpadButton_Y, K_Y); m(down, HidNpadButton_Plus, K_PLUS); m(down, HidNpadButton_Minus, K_MINUS);
-            m(down, HidNpadButton_ZL, K_LANG); m(down, HidNpadButton_L, K_L); m(down, HidNpadButton_R, K_R); m(r, Up, K_UP); m(r, Dn, K_DOWN);
+            m(down, HidNpadButton_ZL, K_LANG); m(down, HidNpadButton_ZR, K_EYE); m(down, HidNpadButton_L, K_L); m(down, HidNpadButton_R, K_R); m(r, Up, K_UP); m(r, Dn, K_DOWN);
             if (!app.update(k)) break;
             if (k || frame++ % 12 == 0) {                    // redesenha quando muda, ou 5 vezes por segundo
                 app.draw(c); u32 stride; auto p = (u8*)framebufferBegin(&fb, &stride);

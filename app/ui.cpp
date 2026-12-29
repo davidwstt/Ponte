@@ -13,13 +13,51 @@ App::App() {
         std::string s((size_t)i.size, 0); plat::read(f, 0, &s[0], s.size()); plat::close(f);
         auto c = s.find(':'); if (c != std::string::npos) { host.addr = s.substr(0, c); host.port = atoi(s.c_str() + c + 1); if (host.port < 1 || host.port > 65535) host.port = 2121; }
         auto l = s.find("\nlang="); if (l != std::string::npos) for (int i = 0; i < L_COUNT; i++) if (s.compare(l + 6, 2, LangCode[i]) == 0) g_lang = i;
+        hide = s.find("\nocultar=0") == std::string::npos;
     }
     resetEngine();
     if (!host.addr.empty()) openFolder("/");
 }
 App::~App() { requestStop(); }
 void App::resetEngine() { eng.reset(); eng.reset(new Engine(host)); }
-void App::requestStop() { ush.cancel = true; if (eng) eng->sh.cancel = true; if (th.joinable()) th.join(); if (uth.joinable()) uth.join(); }
+std::string App::mask(std::string s) const {
+    if (hide && !host.addr.empty()) for (size_t i; (i = s.find(host.addr)) != std::string::npos;) s.replace(i, host.addr.size(), "*****");
+    return s;
+}
+void App::watch() {
+    plat::threadRole(0); std::unique_ptr<Ftp> f; Host at; std::unique_lock<std::mutex> l(w.m);
+    while (!w.quit) {
+        if (w.path.empty()) { if (f && f->connected()) { l.unlock(); f->drop(); l.lock(); continue; } w.cv.wait_for(l, std::chrono::milliseconds(500)); continue; }
+        std::string p = w.path; Host h = w.host; l.unlock();
+        bool ok = false, gone = false; std::vector<Remote> v; int64_t t0 = plat::nowMs();
+        try {
+            if (!f || h.addr != at.addr || h.port != at.port) { f.reset(new Ftp(h, w.sh)); at = h; }
+            if (!f->connected()) f->connect();
+            v = f->list(p); ok = true;
+        } catch (Refused&) { gone = true; f->drop(); } catch (std::exception&) { f->drop(); } catch (Cancelled&) { f->drop(); }   // sem rede: tenta de novo depois
+        int64_t pause = std::max<int64_t>(2500, (plat::nowMs() - t0) * 10);   // pasta enorme: olha menos
+        l.lock();
+        if (ok || gone) { w.seen = p; w.list = std::move(v); w.gone = gone; w.fresh = true; }
+        w.cv.wait_for(l, std::chrono::milliseconds(pause), [this] { return w.quit; });
+    }
+    l.unlock(); if (f) f->drop();
+}
+// a lista nova chegou: troca sem perder o lugar nem as marcas que ainda valem
+void App::folderChanged() {
+    std::vector<Remote> v; bool lost = false;
+    { std::lock_guard<std::mutex> l(w.m); if (!w.fresh) return; w.fresh = false; if (w.seen != cwd) return; if (w.gone) { if (cwd == "/") return; lost = true; } else v = std::move(w.list); }
+    if (lost) { marked.clear(); openFolder("/"); return; }          // a pasta sumiu ou trocaram a pasta no PC
+    auto same = [](const Remote& a, const Remote& b) { return a.path == b.path && a.dir == b.dir && a.size == b.size && a.mdtm == b.mdtm; };
+    if (v.size() == items.size() && std::equal(v.begin(), v.end(), items.begin(), same)) return;
+    std::set<std::string> now; for (auto& r : v) now.insert(r.path);
+    bool any = false; for (auto& r : items) { if (now.count(r.path)) any = true; else marked.erase(r.path); }
+    if (!any && !items.empty()) marked.clear();                       // nada em comum: é outra pasta do PC
+    for (auto& r : v) for (auto& c : chosen) if (c.path == r.path) c = r;
+    std::string at = sel < (int)items.size() ? items[sel].path : ""; items = std::move(v);
+    int keep = sel; sel = std::max(0, std::min(keep, (int)items.size() - 1)); for (size_t i = 0; i < items.size(); i++) if (items[i].path == at) sel = (int)i;
+    msg.clear(); logf("A pasta mudou no PC: lista atualizada.");
+}
+void App::requestStop() { { std::lock_guard<std::mutex> l(w.m); w.quit = true; } w.sh.cancel = true; w.cv.notify_all(); if (w.th.joinable()) w.th.join(); ush.cancel = true; if (eng) eng->sh.cancel = true; if (th.joinable()) th.join(); if (uth.joinable()) uth.join(); }
 void App::lookForUpdate() {
     if (!https || self.empty() || uth.joinable()) return;
     Update::recover(self);
@@ -29,7 +67,7 @@ void App::lookForUpdate() {
     });
 }
 void App::saveHost() {
-    std::string e, s = host.addr + ":" + std::to_string(host.port) + "\nlang=" + LangCode[g_lang] + "\n"; plat::mkdirs("/switch/ponte");
+    std::string e, s = host.addr + ":" + std::to_string(host.port) + "\nlang=" + LangCode[g_lang] + "\nocultar=" + (hide ? "1" : "0") + "\n"; plat::mkdirs("/switch/ponte");
     if (auto f = plat::open(CFG, (int64_t)s.size(), true, e)) { plat::write(f, 0, s.data(), s.size(), e); plat::flush(f); plat::close(f); }
 }
 void App::start(const std::string& what, std::function<void()> work, std::function<void()> done) {
@@ -38,14 +76,14 @@ void App::start(const std::string& what, std::function<void()> work, std::functi
     th = std::thread([this, work] { try { work(); } catch (Cancelled&) { failure = T("Cancelado."); } catch (std::exception& x) { failure = x.what(); } busy = false; });
 }
 void App::askAddress() {
-    std::string t = host.addr.empty() ? "192.168." : host.addr;
+    std::string t = host.addr.empty() || hide ? "192.168." : host.addr;
     if (!keyboard || !keyboard(T("1 de 2: ENDEREÇO do PC (aparece no FTP Everything)"), t)) return;
     t.erase(std::remove_if(t.begin(), t.end(), [](unsigned char c) { return isspace(c); }), t.end());
     if (startsWith(lower(t), "ftp://")) t.erase(0, 6);
     while (!t.empty() && t.back() == '/') t.pop_back();
     for (auto& c : t) if (c == ',') c = '.';
     Host h; auto c = t.find(':'); h.addr = t.substr(0, c); 
-    std::string p = c != std::string::npos ? t.substr(c + 1) : std::to_string(host.port);
+    std::string p = c != std::string::npos ? t.substr(c + 1) : hide ? "2121" : std::to_string(host.port);
     if (c == std::string::npos && !keyboard(T("2 de 2: PORTA (aparece no FTP Everything, normal é 2121)"), p)) return;
     h.port = atoi(p.c_str());
     if (h.addr.empty() || h.port < 1 || h.port > 65535) { msg = "Endereço ou porta não parece certo. Exemplo: endereço 192.168.0.10 e porta 2121"; return; }
@@ -53,9 +91,9 @@ void App::askAddress() {
 }
 void App::openFolder(const std::string& p, const std::string& focus) {
     msg.clear(); auto out = std::make_shared<std::vector<Remote>>();
-    connecting = true; start(tr("Conectando no PC %s, porta %d...", host.addr.c_str(), host.port), [this, p, out] { *out = eng->list(p); }, [this, p, out, focus] {
+    connecting = true; start(hide ? std::string("Conectando no PC...") : tr("Conectando no PC %s, porta %d...", host.addr.c_str(), host.port), [this, p, out] { gone = false; try { *out = eng->list(p); } catch (GaveUp&) { gone = true; throw; } }, [this, p, out, focus] {
         connecting = false;
-        if (!failure.empty()) { msg = failure; if (screen != Browse) screen = Address; return; }
+        if (!failure.empty()) { if (screen == Browse && p != "/" && gone) { marked.clear(); openFolder("/"); return; } msg = failure; if (screen != Browse) screen = Address; return; }
         bool first = screen == Address; cwd = p; items = *out; sel = top = 0; screen = Browse;
         for (size_t i = 0; i < items.size(); i++) if (items[i].path == focus) sel = (int)i;
         if (first) { jobs = Engine::pending(); if (!jobs.empty()) { screen = Resume; menu = 0; } }
@@ -80,7 +118,13 @@ void App::beginCopy() {
 }
 
 bool App::update(uint32_t k) {
-    if ((k & K_LANG) && (credit || (screen == Address && !busy) || (screen == Browse && !busy))) { g_lang = (g_lang + 1) % L_COUNT; if (langChanged) langChanged(); saveHost(); return true; }
+    {   // o vigia só trabalha com a lista de arquivos aberta e parada
+        bool on = screen == Browse && !busy && !after && !credit;
+        std::lock_guard<std::mutex> l(w.m); w.path = on ? cwd : ""; w.host = host;
+        if (on && !w.th.joinable() && !w.quit) w.th = std::thread([this] { watch(); });
+    }
+    if ((k & K_EYE) && !credit) { hide = !hide; saveHost(); return true; }
+    if ((k & K_LANG) && (credit || (screen == Address && !busy))) { g_lang = (g_lang + 1) % L_COUNT; if (langChanged) langChanged(); saveHost(); return true; }
     if (credit) { if (k & K_A) credit = false; return !(k & K_PLUS); }
     if (after && !busy) { if (th.joinable()) th.join(); auto f = after; after = nullptr; f(); return !leaving; }
     if (copying) {
@@ -100,6 +144,8 @@ bool App::update(uint32_t k) {
         break;
     case Browse:
         if (k & K_MINUS) return false;
+        if (k & K_LANG) { openFolder(cwd, items.empty() ? "" : items[sel].path); break; }
+        if (!k) { folderChanged(); if (busy) break; }
         move((int)items.size());
         if (k & K_X) { askAddress(); break; }
         if (k & K_B) { if (cwd != "/") { auto s = cwd.rfind('/'); openFolder(s ? cwd.substr(0, s) : "/", cwd); } break; }
@@ -153,9 +199,11 @@ bool App::update(uint32_t k) {
 
 void App::frame(Canvas& c, const std::string& title, const std::vector<std::pair<std::string, std::string>>& keys) {
     c.clear(BG); c.rect(0, 0, Canvas::W, 78, CARD); c.text(40, 18, 40, TXT, "Ponte"); c.text(180, 27, 28, DIM, T(title), 620);
-    if (!host.addr.empty()) { std::string s = tr("PC %s   porta %d", host.addr.c_str(), host.port); c.text(1240 - c.measure(24, s), 29, 24, DIM, s); }
-    c.rect(0, 656, Canvas::W, 64, CARD); int x = 40;
-    for (auto& k0 : keys) { std::pair<std::string, std::string> k{k0.first, T(k0.second)}; int w = std::max(36, c.measure(24, k.first) + 20); c.rect(x, 670, w, 36, TXT, 18); c.text(x + (w - c.measure(24, k.first)) / 2, 675, 24, BG, k.first); x += w + 10; x += c.text(x, 674, 25, TXT, k.second) + 34; }
+    if (!host.addr.empty()) { std::string s = hide ? "PC *****" : tr("PC %s   porta %d", host.addr.c_str(), host.port); c.text(1240 - c.measure(24, s), 29, 24, DIM, s); }
+    c.rect(0, 656, Canvas::W, 64, CARD); int x = 40, size = 25, gap = 34;
+    auto wide = [&] { int t = 0; for (auto& k : keys) t += std::max(36, c.measure(24, k.first) + 20) + 10 + c.measure(size, T(k.second)) + gap; return t - gap; };
+    while (wide() > 1200 && size > 15) { if (gap > 16) gap -= 6; else size--; }      // não coube: aperta até caber
+    for (auto& k0 : keys) { std::pair<std::string, std::string> k{k0.first, T(k0.second)}; int w = std::max(36, c.measure(24, k.first) + 20); c.rect(x, 670, w, 36, TXT, 18); c.text(x + (w - c.measure(24, k.first)) / 2, 675, 24, BG, k.first); x += w + 10; x += c.text(x, 674 + (25 - size) / 2, size, TXT, k.second) + gap; }
 }
 static std::string dur(int64_t s) { return s >= 3600 ? fmt("%d h %02d min", (int)(s / 3600), (int)(s / 60 % 60)) : s >= 60 ? fmt("%d min %02d s", (int)(s / 60), (int)(s % 60)) : fmt("%d s", (int)s); }
 
@@ -175,25 +223,25 @@ static void drawCredit(Canvas& c) {
 
 void App::draw(Canvas& c) {
     if (credit) { drawCredit(c); return; }
-    auto para = [&](int y, int size, Color col, const std::string& s) { for (auto& l : c.wrap(size, T(s), 1180)) { c.text(50, y, size, col, l); y += size + 8; } return y; };
+    auto para = [&](int y, int size, Color col, const std::string& s) { for (auto& l : c.wrap(size, mask(T(s)), 1180)) { c.text(50, y, size, col, l); y += size + 8; } return y; };
     auto scroll = [&](int n) { top = std::max(0, std::min(top, n - Rows)); if (sel < top) top = sel; if (sel >= top + Rows) top = sel - Rows + 1; };
     auto choice = [&](int y, const std::vector<std::string>& v) { for (size_t i = 0; i < v.size(); i++) { c.rect(50, y, 1180, 62, (int)i == menu ? SEL : CARD, 10); c.text(74, y + 14, 30, TXT, T(v[i]), 1130); y += 74; } };
     if (busy && !copying) {
         frame(c, "", {{"B", "Cancelar"}}); int y = para(240, 38, TXT, wait);
-        if (eng->sh.retry) { y = para(y + 20, 30, WARN, tr("Sem conexão. Tentando de novo (%d)...", (int)eng->sh.retry)); y = para(y, 26, DIM, tr("Motivo: %s", eng->sh.getNet().c_str())); }
+        if (eng->sh.retry) { y = para(y + 20, 30, WARN, tr("Sem conexão. Tentando de novo (%d)...", (int)eng->sh.retry)); y = para(y, 26, DIM, tr("Motivo: %s", mask(eng->sh.getNet()).c_str())); }
         if (connecting) para(y + 24, 26, DIM, "No PC: abra o FTP Everything e deixe a janela aberta. O PC e o Switch precisam estar na mesma rede.");
         return;
     }
     switch (screen) {
     case Address: {
-        frame(c, "Conectar no PC", host.addr.empty() ? std::vector<std::pair<std::string, std::string>>{{"A", "Digitar endereço e porta"}, {"ZL", "Idioma"}, {"+", "Sair"}} : std::vector<std::pair<std::string, std::string>>{{"A", "Conectar"}, {"X", "Mudar endereço e porta"}, {"ZL", "Idioma"}, {"+", "Sair"}});
+        frame(c, "Conectar no PC", host.addr.empty() ? std::vector<std::pair<std::string, std::string>>{{"A", "Digitar endereço e porta"}, {"ZL", "Idioma"}, {"+", "Sair"}} : std::vector<std::pair<std::string, std::string>>{{"A", "Conectar"}, {"X", "Mudar endereço e porta"}, {"ZL", "Idioma"}, {"ZR", hide ? "Mostrar" : "Esconder"}, {"+", "Sair"}});
         int y = para(120, 34, TXT, "1. No PC, abra o programa FTP Everything."); y = para(y + 12, 34, TXT, "2. Veja o endereço e a porta em letras grandes na janela dele."); y = para(y + 12, 34, TXT, "3. Aqui, digite o endereço e depois a porta.");
-        if (!host.addr.empty()) y = para(y + 40, 34, OKC, tr("Guardado: endereço %s, porta %d", host.addr.c_str(), host.port));
+        if (!host.addr.empty()) y = para(y + 40, 34, OKC, hide ? std::string("Endereço guardado: *****") : tr("Guardado: endereço %s, porta %d", host.addr.c_str(), host.port));
         if (!msg.empty()) para(y + 30, 28, BAD, msg);
         break; }
     case Browse: {
-        frame(c, cwd == "/" ? "Arquivos do PC" : cwd, {{"A", "Abrir / instalar"}, {"Y", "Marcar"}, {"+", marked.empty() ? "Instalar marcados" : tr("Instalar marcados (%d)", (int)marked.size())}, {"B", "Voltar"}, {"X", "PC"}, {"-", "Sair"}});
-        if (!msg.empty()) { c.rect(40, 594, 1200, 56, {70, 34, 38}, 8); c.text(56, 608, 24, BAD, msg, 1170); }
+        frame(c, cwd == "/" ? "Arquivos do PC" : cwd, {{"A", "Abrir / instalar"}, {"Y", "Marcar"}, {"+", marked.empty() ? "Instalar marcados" : tr("Instalar marcados (%d)", (int)marked.size())}, {"B", "Voltar"}, {"ZL", "Atualizar"}, {"ZR", hide ? "Mostrar PC" : "Esconder PC"}, {"X", "PC"}, {"-", "Sair"}});
+        if (!msg.empty()) { c.rect(40, 594, 1200, 56, {70, 34, 38}, 8); c.text(56, 608, 24, BAD, mask(T(msg)), 1170); }
         if (items.empty()) para(260, 32, DIM, "Esta pasta está vazia."); scroll((int)items.size());
         int rows = msg.empty() ? Rows : Rows - 1; if (sel >= top + rows) top = sel - rows + 1;
         for (int i = 0; i < rows && top + i < (int)items.size(); i++) {
@@ -242,7 +290,7 @@ void App::draw(Canvas& c) {
         c.text(50, 215, 90, TXT, fmt("%d%%", (int)(p * 100))); c.rect(50, 325, 1180, 44, CARD, 22); if (p > 0) c.rect(50, 325, std::max(44, (int)(1180 * p)), 44, eng->sh.retry ? WARN : OKC, 22);
         c.text(50, 390, 30, TXT, tr("%s de %s", human((double)d).c_str(), human((double)t).c_str()));
         if (eng->sh.cancel) para(450, 32, WARN, "Parando e guardando o ponto...");
-        else if (eng->sh.retry) { int y = para(450, 34, WARN, tr("A conexão caiu. Tentando de novo (%d)...", (int)eng->sh.retry)); y = para(y, 26, DIM, tr("Motivo: %s", eng->sh.getNet().c_str())); para(y + 6, 26, DIM, "Não precisa fazer nada: quando a rede voltar, continua do mesmo ponto."); }
+        else if (eng->sh.retry) { int y = para(450, 34, WARN, tr("A conexão caiu. Tentando de novo (%d)...", (int)eng->sh.retry)); y = para(y, 26, DIM, tr("Motivo: %s", mask(eng->sh.getNet()).c_str())); para(y + 6, 26, DIM, "Não precisa fazer nada: quando a rede voltar, continua do mesmo ponto."); }
         else { c.text(50, 450, 34, TXT, speed > 0 ? tr("Velocidade: %s/s", human(speed).c_str()) : T(std::string("Velocidade: medindo..."))); if (speed > 1024) c.text(560, 450, 34, TXT, tr("Falta: %s", dur((int64_t)((t - std::min(d, t)) / speed)).c_str())); if (speed > 0 && netPct >= 40) { c.text(50, 548, 26, wifi == 0 || wifi == 1 ? WARN : DIM, wifi >= 0 ? tr("Quem segura agora: o Wi-Fi do Switch (sinal %d de 3).", wifi) : T(std::string("Quem segura agora: a rede."))); if (wifi >= 0) c.text(50, 580, 22, DIM, T("Para ir mais rápido: Wi-Fi de 5 GHz perto do roteador, ou cabo de rede na base."), 1180); }
             else if (speed > 0 && cardPct >= 30) c.text(50, 548, 26, DIM, T("Quem segura agora: o cartão SD, gravando."));
             if (eng->sh.drops) c.text(50, 505, 26, DIM, tr("Quedas de conexão já resolvidas: %d", (int)eng->sh.drops)); }
@@ -253,7 +301,7 @@ void App::draw(Canvas& c) {
         int shown = std::min(3, (int)jobs.size()), t = std::max(0, std::min(sel - 1, (int)jobs.size() - shown));
         for (int i = 0; i < shown; i++) { auto& j = jobs[t + i]; int y = 170 + i * 150; bool ok = j.state == Job::Ok; c.rect(40, y, 1200, 140, CARD, 8); c.rect(40, y, 10, 140, ok ? OKC : j.state == Job::Paused ? WARN : BAD, 4);
             c.text(66, y + 10, 30, TXT, j.src.name, 1150);
-            std::string s = ok ? tr("Pronto. Foi para: %s. %d gravado(s), %d mantido(s).", T(j.dest.label.c_str()), j.written, j.skipped) + " " + T(j.unverified ? "Só o tamanho foi conferido." : "Conferido com o original.") : j.state == Job::Failed ? tr("Erro: %s", j.error.c_str()) : T(std::string("Parado. O ponto ficou guardado."));
+            std::string s = ok ? tr("Pronto. Foi para: %s. %d gravado(s), %d mantido(s).", T(j.dest.label.c_str()), j.written, j.skipped) + " " + T(j.unverified ? "Só o tamanho foi conferido." : "Conferido com o original.") : j.state == Job::Failed ? tr("Erro: %s", mask(j.error).c_str()) : T(std::string("Parado. O ponto ficou guardado."));
             int yy = y + 52, n = 0; for (auto& l : c.wrap(24, s, 1150)) { if (n++ == 3) break; c.text(66, yy, 24, ok ? DIM : TXT, l); yy += 28; } }
         if (jobs.size() > 3) c.text(1000, 112, 24, DIM, tr("%d de %d", sel + 1, (int)jobs.size()));
         break; }

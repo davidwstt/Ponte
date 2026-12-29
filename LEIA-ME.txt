@@ -1,4 +1,4 @@
-﻿﻿PONTE - passa arquivos do PC para o Switch e já instala
+﻿PONTE - passa arquivos do PC para o Switch e já instala
 
 PRIMEIRA VEZ
 1. Abra a pasta COPIAR_PARA_O_SD.
@@ -52,3 +52,10 @@ ATUALIZAR
 MAIS RÁPIDO
    Use o FTP Everything 1.1 ou mais novo no PC.
    Wi-Fi de 5 GHz, ou cabo de rede na base do Switch.
+
+GRAVAR VÍDEO
+   O endereço do PC já vem escondido. O botão ZR mostra ou esconde.
+   Ao digitar o endereço no teclado ele aparece: digite antes de gravar.
+
+TROCOU A PASTA NO PC?
+   A lista se atualiza sozinha em poucos segundos. Ou aperte ZL.
