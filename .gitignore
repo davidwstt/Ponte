@@ -1,0 +1,9 @@
+build/
+*.elf
+*.nacp
+*.exe
+*.o
+*.zip
+__pycache__/
+/pc/
+/COPIAR_PARA_O_SD/

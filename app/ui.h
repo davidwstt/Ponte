@@ -1,0 +1,30 @@
+// As telas do app. Não sabe nada do Switch: recebe botões e desenha num Canvas.
+#pragma once
+#include "../core/engine.h"
+#include "gfx.h"
+#include <functional>
+#include <set>
+enum : uint32_t { K_A = 1, K_B = 2, K_X = 4, K_Y = 8, K_PLUS = 16, K_UP = 32, K_DOWN = 64, K_L = 128, K_R = 256, K_MINUS = 512, K_LANG = 1024 };
+
+class App {
+public:
+    App(); ~App();
+    std::function<bool(const std::string& title, std::string& text)> keyboard;   // teclado do console
+    std::function<void()> langChanged;                                           // troca a ordem das fontes
+    std::function<void(bool)> awake;                                             // não deixar a tela apagar
+    bool update(uint32_t pressed);       // false = sair
+    void draw(Canvas& c);
+    void requestStop();                  // o console está fechando o app: guarda o ponto e para
+    bool working() const { return busy; }
+private:
+    enum Screen { Address, Browse, Resume, Plan, Conflict, Copy, AskStop, AskForget, Result } screen = Address;
+    Host host; std::string cwd = "/"; std::vector<Remote> items; std::set<std::string> marked; std::vector<Remote> chosen;
+    int sel = 0, top = 0, menu = 0; std::string msg, wait;
+    std::vector<Job> jobs; int64_t need = 0, have = 0;
+    std::unique_ptr<Engine> eng; std::thread th; std::atomic<bool> busy{false}; std::string failure; std::function<void()> after;
+    int64_t t0 = 0, lastT = 0; uint64_t lastB = 0; double speed = 0; bool copying = false, leaving = false, credit = true, connecting = false;
+    void start(const std::string& what, std::function<void()> work, std::function<void()> done);
+    void saveHost(); void askAddress(); void openFolder(const std::string& p, const std::string& focus = ""); void makePlan(std::vector<Remote> v);
+    void toPlan(); void beginCopy(); int confl() const; void resetEngine();
+    void frame(Canvas& c, const std::string& title, const std::vector<std::pair<std::string, std::string>>& keys);
+};

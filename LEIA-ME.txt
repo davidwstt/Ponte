@@ -1,0 +1,46 @@
+﻿PONTE - passa arquivos do PC para o Switch e já instala
+
+PRIMEIRA VEZ
+1. Abra a pasta COPIAR_PARA_O_SD.
+2. Copie a pasta "switch" que está dentro dela para o cartão SD.
+   Se o Windows perguntar, pode juntar as pastas.
+
+TODA VEZ
+No PC:
+1. Abra o FTP Everything. Baixe em:
+   https://davidwstt.github.io/FTP-Everything/
+2. Escolha a pasta com os arquivos.
+3. Deixe a janela aberta. Ela mostra o endereço e a porta.
+
+No Switch:
+1. Abra o menu de homebrew e abra o app Ponte.
+2. Aperte A. Digite o endereço e depois a porta (só na primeira vez).
+   A porta normal é 2121 e já vem escrita.
+3. Escolha o arquivo com A. Para vários, marque com Y e aperte +.
+4. Confira a tela e aperte A para começar.
+
+O QUE ELE FAZ
+- .zip dos seus ports: extrai direto no cartão SD.
+- .nro: vai para a pasta switch.
+- .nsp: instala no console (cartão SD).
+- Outros arquivos e pastas: vão para Downloads. Y muda o destino.
+
+SE A REDE CAIR
+- Não faça nada. Ele tenta de novo sozinho e continua.
+- Se fechar o app ou acabar a bateria, abra de novo e escolha
+  "Continuar de onde parou".
+
+BOM SABER
+- Ele nunca troca um arquivo do SD sem perguntar.
+- ZL troca o idioma (na primeira tela e na tela dos arquivos).
+- Durante a cópia, não aperte HOME.
+- NSP com ticket não é aceito. NSZ e XCI não instalam.
+- Se você mandar pular arquivos, o FTP Everything pode dizer que a cópia parou.
+  Vale o que aparece na tela do Switch.
+
+DEU ERRO?
+- Mande o arquivo do cartão SD:  switch\ponte\ponte.log
+
+CRÉDITOS
+Um projeto de Davidwstt. Se inscreva no canal!
+https://www.youtube.com/@Davidwstt

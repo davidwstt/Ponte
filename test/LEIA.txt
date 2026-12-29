@@ -1,0 +1,2 @@
+Testes: sh compilar.sh ; python testes.py <pasta temporária> [--grande]
+SERVIDOR=<exe> usa outro servidor (ex.: o FtpServer.cs do FTP Everything preso em 127.0.0.1).
