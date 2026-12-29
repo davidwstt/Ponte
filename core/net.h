@@ -2,6 +2,7 @@
 #pragma once
 #include "util.h"
 #include <condition_variable>
+#include <list>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -14,6 +15,8 @@ struct Shared {
     std::atomic<int> retry{0};            // 0 = conectado; N = tentativa N de reconectar
     std::atomic<int> drops{0};            // quantas quedas houve
     std::atomic<uint64_t> received{0};    // bytes que chegaram da rede
+    std::atomic<int64_t> waitNet{0}, waitCard{0};   // ms esperando a rede / esperando o cartão gravar
+    std::atomic<int> lanes{0};            // conexões baixando ao mesmo tempo
     std::mutex m;
     std::string netMsg;
     void setNet(const std::string& s) { std::lock_guard<std::mutex> l(m); netMsg = s; }
@@ -31,7 +34,8 @@ public:
     void drop();                                       // fecha tudo
     std::vector<Remote> list(const std::string& path);
     void check(const std::string& path, uint64_t size, const std::string& mdtm);  // Fatal se mudou no PC
-    void retr(const std::string& path, uint64_t off);
+    bool ranges();                                     // este servidor manda só um pedaço (RANG)?
+    void retr(const std::string& path, uint64_t off, uint64_t end = 0);   // end = 0: até o fim
     size_t recv(void* p, size_t n);                    // 0 = fim
     void finish();                                     // depois do fim: lê o "226" e mantém a conexão
     bool crc(const std::string& path, uint32_t& out);  // false = este servidor não sabe
@@ -43,7 +47,7 @@ private:
     intptr_t dial(const std::string& a, int port);
     size_t recvOn(intptr_t s, void* p, size_t n, int timeoutMs);
     void send(const std::string& line);
-    std::string reply(int timeoutMs = 20000);
+    std::string reply(int timeoutMs = 20000, bool* rang = nullptr);
     std::string cmd(const std::string& line, int timeoutMs = 20000);
     void pasv();
 };
@@ -66,7 +70,9 @@ template <class F> auto withRetry(Ftp& ftp, Shared& sh, F f) -> decltype(f()) {
     }
 }
 
-// Lê um pedaço [pos, end) de um arquivo do PC, com uma thread que baixa adiantado.
+// Lê um pedaço [pos, end) de um arquivo do PC, baixando adiantado.
+// Se o PC sabe mandar pedaços, várias conexões baixam pedaços vizinhos ao mesmo tempo:
+// em Wi-Fi com atraso ou perda, uma conexão só não enche a rede.
 // Se a rede cair, ela reconecta e continua do mesmo byte; quem lê só percebe uma espera.
 class Stream {
 public:
@@ -80,12 +86,17 @@ public:
     uint64_t end() const { return to; }
     const std::string& path() const { return src.path; }
 private:
-    static constexpr size_t Cap = 16u << 20;
-    Shared& sh; Ftp ftp;
+    static constexpr size_t Cap = 32u << 20, Piece = 4u << 20;
+    static constexpr int Lanes = 4;
+    struct Part { uint64_t at, end; bool taken; };     // pedaço: falta [at, end)
+    Shared& sh; Host host;
     std::vector<uint8_t> ring;
     std::mutex m; std::condition_variable cv;
-    Remote src; uint64_t rpos = 0, wpos = 0, to = 0; unsigned gen = 0;
+    Remote src; uint64_t rpos = 0, wpos = 0, next = 0, to = 0; unsigned gen = 0;   // wpos: tudo antes dele já chegou; next: primeiro byte sem dono
+    std::list<Part> parts;                             // em ordem, do wpos ao next
+    int ranged = -1;                                   // -1 = ainda não sei
     bool active = false, quit = false; std::string error; bool gave = false;
-    std::thread th;
-    void run();
+    int64_t lastGot = 0, lastDrop = -100000; int dropLane = -1;
+    std::vector<std::thread> th;
+    void run(int lane);
 };

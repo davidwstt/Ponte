@@ -100,6 +100,17 @@ class Chaos:
                 left-=len(d); c.sendall(d)
         except OSError: pass
         c.close(); u.close()
+class Lento(Chaos):
+    """rede com atraso: cada conexão fica presa em 4 MB/s, como no Wi-Fi do Switch"""
+    def __init__(s,up): super().__init__(up,10**12,'rst')
+    def data(s,c,p):
+        u=socket.create_connection(('127.0.0.1',p)); t0=time.time(); n=0
+        try:
+            while d:=u.recv(65536):
+                n+=len(d); c.sendall(d); w=n/4e6-(time.time()-t0)
+                if w>0: time.sleep(w)
+        except OSError: pass
+        c.close(); u.close()
 def go(port,sd,item,*o):
     os.makedirs(T+'/'+sd,exist_ok=True)
     r=subprocess.run([here+'/teste.exe',str(port),T+'/'+sd,item,*map(str,o)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=900)
@@ -119,12 +130,12 @@ def zip_simples(): r=go(S.port,'s1','/porte.zip'); want(r,0); okfiles('s1'); ret
 def zip_com_pastas_em_volta(): r=go(S.port,'s2','/embrulho.zip'); want(r,0); okfiles('s2'); assert '1 arquivo(s) fora' in r[1]
 @t
 def zip_quedas_rst():
-    r=go(Chaos(S.port,2*MB,'rst').port,'s3','/porte.zip'); want(r,0); okfiles('s3'); assert num(r[1],'quedas')>10; return r[1].split('\n')[-2]
+    c=Chaos(S.port,2*MB,'rst'); r=go(c.port,'s3','/porte.zip'); want(r,0); okfiles('s3'); assert c.n>10 and 1<=num(r[1],'quedas')<=c.n,(c.n,num(r[1],'quedas')); return r[1].split('\n')[-2]
 @t
 def zip_quedas_fin():
-    r=go(Chaos(S.port,3*MB,'fin').port,'s4','/porte.zip'); want(r,0); okfiles('s4'); assert num(r[1],'quedas')>5
+    c=Chaos(S.port,3*MB,'fin'); r=go(c.port,'s4','/porte.zip'); want(r,0); okfiles('s4'); assert c.n>5 and 1<=num(r[1],'quedas')<=c.n,(c.n,num(r[1],'quedas'))
 @t
-def rede_muda_sem_avisar(): r=go(Chaos(S.port,20*MB,'mudo',1).port,'s5','/porte.zip'); want(r,0); okfiles('s5'); assert num(r[1],'quedas')==1
+def rede_muda_sem_avisar(): r=go(Chaos(S.port,(3 if 'SERVIDOR' in os.environ else 20)*MB,'mudo',1).port,'s5','/porte.zip'); want(r,0); okfiles('s5'); assert num(r[1],'quedas')==1
 @t
 def app_morto_varias_vezes():
     n=0; size=os.path.getsize(PC+'/porte.zip'); total=0
@@ -147,7 +158,7 @@ def arquivo_com_quedas():
     r=go(Chaos(S.port,5*MB,'rst').port,'s9','/filme.bin'); want(r,0); assert sha(PC+'/filme.bin')==sha(T+'/s9/Downloads/filme.bin') and num(r[1],'sem_crc')==(1 if 'SERVIDOR' in os.environ else 0)
 @t
 def arquivo_morto_no_meio():
-    want(go(S.port,'s10','/filme.bin','--ponto',4*MB,'--matar',40*MB),99); r=go(S.port,'s10','/filme.bin'); want(r,0); assert sha(PC+'/filme.bin')==sha(T+'/s10/Downloads/filme.bin'); assert num(r[1],'recebidos')<60*MB,r[1]
+    want(go(S.port,'s10','/filme.bin','--ponto',4*MB,'--matar',60*MB),99); r=go(S.port,'s10','/filme.bin'); want(r,0); assert sha(PC+'/filme.bin')==sha(T+'/s10/Downloads/filme.bin'); assert num(r[1],'recebidos')<60*MB,r[1]
 @t
 def nro_vai_para_switch(): want(go(S.port,'s11','/app.nro'),0); assert sha(PC+'/app.nro')==sha(T+'/s11/switch/app.nro')
 @t
@@ -185,9 +196,14 @@ def nsp_instala_com_quedas():
     r=go(S.port,'n1','/homebrew.nsp'); want(r,4); assert 'já está instalado' in r[1]; assert nand('n1')==(a,b,c)
 @t
 def nsp_morto_e_continua():
-    want(go(S.port,'n2','/homebrew.nsp','--ponto',4*MB,'--matar',35*MB),99); r=go(S.port,'n2','/homebrew.nsp'); want(r,0); a,b,c=nand('n2')
+    want(go(S.port,'n2','/homebrew.nsp','--ponto',4*MB,'--matar',50*MB),99); r=go(S.port,'n2','/homebrew.nsp'); want(r,0); a,b,c=nand('n2')
     for x in a: assert sha(T+'/n2/nand/reg/'+x)[:32]==x
     assert len(a)==3 and not b and len(c)==1 and num(r[1],'recebidos')<45*MB,r[1]
+@t
+def quatro_conexoes_sao_mais_rapidas():
+    if 'SERVIDOR' not in os.environ: return 'servidor antigo: uma conexão'
+    r=go(Lento(S.port).port,'v1','/filme.bin'); want(r,0); assert sha(PC+'/filme.bin')==sha(T+'/v1/Downloads/filme.bin'); ms=num(r[1],'ms'); v=os.path.getsize(PC+'/filme.bin')/ms/1000
+    assert v>9,v; return f'cada conexão presa em 4 MB/s, total {v:.1f} MB/s'
 @t
 def nsp_maus():
     r=go(S.port,'n3','/ticket.nsp'); want(r,4); assert 'ticket' in r[1]

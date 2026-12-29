@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET := ponte
 APP_TITLE := Ponte
 APP_AUTHOR := Davidwstt
-APP_VERSION := 1.3
+APP_VERSION := 1.4
 BUILD		:=	build
 SOURCES := app core terceiros
 DATA		:=	data
@@ -52,7 +52,7 @@ INCLUDES := core
 #---------------------------------------------------------------------------------
 ARCH	:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
-CFLAGS	:=	-g -Wall -O3 -ffunction-sections -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DNDEBUG -ffile-prefix-map=$(TOPDIR)=. -Wno-misleading-indentation -Wno-unused-function \
+CFLAGS	:=	-g -Wall -O3 -ffunction-sections -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DNDEBUG -DPONTE_VERSION=\"$(APP_VERSION)\" -ffile-prefix-map=$(TOPDIR)=. -Wno-misleading-indentation -Wno-unused-function \
 			$(ARCH) $(DEFINES)
 
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__
@@ -62,7 +62,7 @@ CXXFLAGS := $(CFLAGS) -std=gnu++20 -Wno-missing-field-initializers
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lnx
+LIBS	:= -lcurl -lz -lnx
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

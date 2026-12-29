@@ -92,7 +92,7 @@ void Ftp::send(const std::string& line) {
     }
 }
 
-std::string Ftp::reply(int timeoutMs) {
+std::string Ftp::reply(int timeoutMs, bool* rang) {
     std::string code;
     while (true) {
         size_t e;
@@ -104,6 +104,7 @@ std::string Ftp::reply(int timeoutMs) {
         }
         std::string l = buf.substr(0, e); buf.erase(0, e + 1);
         while (!l.empty() && l.back() == '\r') l.pop_back();
+        if (rang && startsWith(l, " RANG STREAM")) *rang = true;
         if (code.empty() && l.size() > 3 && l[3] == '-') { code = l.substr(0, 3); continue; }
         if (!code.empty() && !(startsWith(l, code) && l.size() > 3 && l[3] == ' ')) continue;
         if (l.size() < 3) throw NetError(T("resposta estranha do PC"));
@@ -177,9 +178,15 @@ void Ftp::check(const std::string& path, uint64_t size, const std::string& mdtm)
     if (r[0] == '2' && !mdtm.empty() && r.substr(4) != mdtm) throw Fatal(tr("o arquivo \"%s\" mudou no PC", baseName(path).c_str()));
 }
 
-void Ftp::retr(const std::string& path, uint64_t off) {
+bool Ftp::ranges() {
+    send("FEAT"); bool yes = false; std::string l = reply(20000, &yes);
+    return yes;
+}
+
+void Ftp::retr(const std::string& path, uint64_t off, uint64_t end) {
     pasv();
-    if (off) { if (cmd(fmt("REST %llu", (unsigned long long)off))[0] != '3') throw Fatal(T("o programa do PC não sabe continuar de onde parou")); }
+    if (end) { if (cmd(fmt("RANG %llu %llu", (unsigned long long)off, (unsigned long long)end - 1))[0] != '3') throw NetError(T("resposta estranha do PC")); }
+    else if (off) { if (cmd(fmt("REST %llu", (unsigned long long)off))[0] != '3') throw Fatal(T("o programa do PC não sabe continuar de onde parou")); }
     std::string r = cmd("RETR " + path);
     if (r[0] != '1') throw Refused(tr("o PC não conseguiu abrir \"%s\"", baseName(path).c_str()));
 }
@@ -209,15 +216,15 @@ void backoff(Shared& sh, int attempt) {
 }
 
 // ------------------------------------------------------------------ Stream
-Stream::Stream(Host h, Shared& s) : sh(s), ftp(h, s), ring(Cap) { th = std::thread([this] { run(); }); }
+Stream::Stream(Host h, Shared& s) : sh(s), host(h), ring(Cap) { for (int i = 0; i < Lanes; i++) th.emplace_back([this, i] { run(i); }); }
 
 Stream::~Stream() {
     { std::lock_guard<std::mutex> l(m); quit = true; active = false; gen++; }
-    cv.notify_all(); th.join();
+    cv.notify_all(); for (auto& t : th) t.join();
 }
 
 void Stream::open(const Remote& r, uint64_t pos, uint64_t end) {
-    { std::lock_guard<std::mutex> l(m); src = r; rpos = wpos = pos; to = end; gen++; error.clear(); active = true; }
+    { std::lock_guard<std::mutex> l(m); src = r; rpos = wpos = next = pos; parts.clear(); to = end; gen++; error.clear(); active = true; }
     cv.notify_all();
 }
 
@@ -227,7 +234,7 @@ size_t Stream::read(void* p, size_t n) {
     while (wpos == rpos) {
         if (sh.cancel) throw Cancelled();
         if (!error.empty()) { if (gave) throw GaveUp(error); throw Fatal(error); }
-        cv.wait_for(l, std::chrono::milliseconds(200));
+        int64_t t0 = plat::nowMs(); cv.wait_for(l, std::chrono::milliseconds(200)); sh.waitNet += plat::nowMs() - t0;
     }
     size_t at = rpos % Cap, k = std::min<size_t>({n, (size_t)(wpos - rpos), Cap - at});
     l.unlock();
@@ -248,49 +255,82 @@ void Stream::skip(uint64_t n) {
     while (n) { size_t k = read(t.data(), (size_t)std::min<uint64_t>(n, t.size())); if (!k) throw Fatal(T("o arquivo terminou antes da hora")); n -= k; }
 }
 
-void Stream::run() {
+void Stream::run(int lane) {
     plat::threadRole(0);
+    Ftp ftp(host, sh);
     unsigned mine = 0; bool open = false, checked = false; int tries = 0, refused = 0;
+    std::list<Part>::iterator p; bool have = false;
     std::unique_lock<std::mutex> l(m);
     while (!quit) {
         if (gen != mine) {
             if (open) ftp.drop();                      // largou um envio no meio
-            mine = gen; open = checked = false; tries = refused = 0;
+            mine = gen; open = checked = have = false; tries = refused = 0;
         }
-        if (!active || !error.empty() || wpos >= to || wpos - rpos >= Cap) { cv.wait_for(l, std::chrono::milliseconds(200)); continue; }
-        Remote r = src; uint64_t at = wpos, last = to;
+        auto idle = [&] { cv.wait_for(l, std::chrono::milliseconds(200)); };
+        if (!active || !error.empty()) { idle(); continue; }
+        if (!have) {
+            // pega o próximo pedaço livre. Sem RANG (ou sem saber ainda), a primeira conexão pega tudo.
+            if (next >= to || next - rpos >= Cap || (ranged != 1 && lane)) {
+                if (next < to && ranged == 1 && wpos - rpos >= Cap - Piece) { int64_t t0 = plat::nowMs(); idle(); if (!lane) sh.waitCard += plat::nowMs() - t0; } else idle();
+                continue;
+            }
+            uint64_t end = ranged == 1 ? std::min<uint64_t>(to, next + Piece) : to;
+            p = parts.insert(parts.end(), Part{next, end, true}); next = end; have = true;
+        }
+        if (p->at - rpos >= Cap) { int64_t t0 = plat::nowMs(); idle(); if (!lane) sh.waitCard += plat::nowMs() - t0; continue; }
+        Remote r = src; uint64_t at = p->at, last = p->end; int know = ranged;
         size_t o = at % Cap, room = std::min<size_t>({Cap - (size_t)(at - rpos), Cap - o, (size_t)std::min<uint64_t>(last - at, 1u << 20)});
         l.unlock();
         size_t got = 0; std::string bad; bool refusedBad = false; int wait = -1;
         try {
             if (!ftp.connected()) { ftp.connect(); checked = false; open = false; }
+            if (know < 0) {
+                know = ftp.ranges(); l.lock(); ranged = know; sh.lanes = know ? Lanes : 1;
+                if (gen == mine && know) { p->end = last = std::min(last, at + Piece); next = last; }
+                l.unlock(); cv.notify_all(); logf("O PC manda pedaços: %s.", know ? "sim, várias conexões" : "não, uma conexão");
+                room = (size_t)std::min<uint64_t>(room, last - at);
+            }
             if (!checked) { ftp.check(r.path, r.size, r.mdtm); checked = true; }
-            if (!open) { ftp.retr(r.path, at); open = true; }
+            if (!open) { ftp.retr(r.path, at, know ? last : 0); open = true; }
             got = ftp.recv(&ring[o], room);
             if (!got) throw NetError(T("o PC fechou a conexão"));
-            if (sh.retry) logf("Conexão voltou. Continuando %s em %s.", r.name.c_str(), human((double)at).c_str());
-            tries = refused = 0; sh.retry = 0;
+            if (sh.retry.exchange(0)) logf("Conexão voltou. Continuando %s em %s.", r.name.c_str(), human((double)at).c_str());
+            tries = refused = 0;
             sh.received += got;
         } catch (NetError& e) {
-            ftp.drop(); open = checked = false;
-            if (!tries) { sh.drops++; logf("A conexão caiu (%s) em %s, %s. Tentando de novo.", e.what(), r.name.c_str(), human((double)at).c_str()); }
-            sh.setNet(e.what()); sh.retry = ++tries; wait = tries - 1; got = 0;
+            ftp.drop(); open = checked = false; got = 0; wait = tries++;
+            l.lock(); int64_t now = plat::nowMs();
+            if (!wait && (dropLane == lane || now - lastDrop > 1000)) {   // a mesma queda derruba todas: conta uma vez
+                sh.drops++; logf("A conexão caiu (%s) em %s, %s. Tentando de novo.", e.what(), r.name.c_str(), human((double)at).c_str()); }
+            if (!wait) { lastDrop = now; dropLane = lane; }
+            bool all = ranged != 1 || now - lastGot > 2000;   // as outras conexões ainda recebem? então não assusta
+            l.unlock();
+            sh.setNet(e.what()); if (all) sh.retry = tries;
         } catch (Refused& e) {
             ftp.drop(); open = checked = false; got = 0;
             if (++refused >= 4) { bad = e.what(); refusedBad = true; } else wait = refused;
         } catch (Fatal& e) { bad = e.what(); got = 0; }
-        catch (Cancelled&) { got = 0; wait = 0; }
+        catch (Cancelled&) { ftp.drop(); open = checked = false; got = 0; wait = 0; }
         if (wait >= 0) try { backoff(sh, wait); } catch (Cancelled&) { plat::sleepMs(50); }
-        if (got && at + got == last) {
-            // tudo recebido: se era o fim do arquivo, a conexão pode ser aproveitada
+        bool full = got && at + got == last;
+        if (full) {
+            // pedaço inteiro: se o PC também parou aqui, a conexão pode ser aproveitada
             try {
                 char x;
-                if (last == r.size && ftp.recv(&x, 1) == 0) ftp.finish(); else ftp.drop();
+                if ((know == 1 || last == r.size) && ftp.recv(&x, 1) == 0) ftp.finish(); else ftp.drop();
             } catch (...) { ftp.drop(); }
-            open = checked = false;
+            open = false; if (!ftp.connected()) checked = false;
         }
         l.lock();
-        if (gen == mine) { wpos += got; if (!bad.empty()) { error = bad; gave = refusedBad; } cv.notify_all(); }
+        if (gen == mine) {
+            if (got) {
+                p->at += got; lastGot = plat::nowMs(); if (full) { p->taken = false; have = false; }
+                while (!parts.empty() && parts.front().at == parts.front().end && !parts.front().taken) parts.pop_front();
+                wpos = parts.empty() ? next : parts.front().at;
+            }
+            if (!bad.empty()) { error = bad; gave = refusedBad; }
+            cv.notify_all();
+        }
     }
     l.unlock();
     ftp.drop();

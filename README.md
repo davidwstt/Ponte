@@ -24,6 +24,8 @@
 - **.zip**: extracted straight to the SD card. **.nro**: goes to `switch/`. **.nsp** without a ticket: installed on the console.
 - If the network drops or the app closes, it continues from the same point.
 - Files over 4 GB on FAT32 cards.
+- Downloads over 4 connections at once (needs FTP Everything 1.1 or newer) and shows whether the Wi-Fi or the SD card is limiting the speed.
+- Updates itself: when it opens it reads `versao.txt` from this project's site over HTTPS. If there is a newer version it asks first, checks the SHA-256 and only then replaces itself. It sends none of your data.
 - Never replaces your files without asking.
 - Languages: English, Portuguese (Brazil), Spanish, Chinese and Japanese (**ZL** switches).
 
@@ -35,13 +37,13 @@
 > [!IMPORTANT]
 > Needs a Switch that already runs homebrew. No games or keys are included, and it does not bypass any protection: NSPs with tickets are refused. Use it only with your own files. Not affiliated with Nintendo.
 
-**Build:** devkitPro with devkitA64 and libnx, then `make`.
+**Build:** devkitPro with devkitA64, libnx and switch-curl, then `make`. `python test/versao.py` writes `versao.txt` for a release.
 
 ## 🙏 Credits
 
 A project by **[Davidwstt](https://www.youtube.com/@Davidwstt)**, made with lots of AI and faith. 🤖🙏 **[Subscribe to the channel!](https://www.youtube.com/@Davidwstt)**
 
-Third-party code: [LICENCAS.txt](LICENCAS.txt) (miniz, stb_truetype, libnx).
+Third-party code: [LICENCAS.txt](LICENCAS.txt) (miniz, stb_truetype, libnx, curl, zlib).
 
 ---
 
@@ -52,6 +54,8 @@ Third-party code: [LICENCAS.txt](LICENCAS.txt) (miniz, stb_truetype, libnx).
 - **.zip**: extrai direto no cartão SD. **.nro**: vai para `switch/`. **.nsp** sem ticket: instala no console.
 - Se a rede cair ou o app fechar, continua do mesmo ponto.
 - Arquivos com mais de 4 GB em cartão FAT32.
+- Baixa por 4 conexões ao mesmo tempo (precisa do FTP Everything 1.1 ou mais novo) e mostra se quem segura é o Wi-Fi ou o cartão SD.
+- Se atualiza sozinho: ao abrir, lê o `versao.txt` do site deste projeto por HTTPS. Se tiver versão nova, pergunta antes, confere o SHA-256 e só então troca. Não envia nada seu.
 - Nunca troca um arquivo seu sem perguntar.
 - Idiomas: português, inglês, espanhol, chinês e japonês (**ZL** troca).
 

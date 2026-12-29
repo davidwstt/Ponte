@@ -468,15 +468,16 @@ void Engine::run(std::vector<Job>& jobs) {
         Job& j = jobs[k]; pr.job = (int)k + 1;
         uint64_t before = pr.done, rest = j.bytesTotal() - j.bytesDone();
         if (sh.cancel) { save(j); j.state = Job::Paused; continue; }
-        j.state = Job::Running; int64_t t0 = plat::nowMs();
+        j.state = Job::Running; int64_t t0 = plat::nowMs(), n0 = sh.waitNet, c0 = sh.waitCard; uint64_t r0 = sh.received;
+        auto stats = [&] { double ms = (double)std::max<int64_t>(1, plat::nowMs() - t0); logf("Média: %s/s com %d conexão(ões). Esperando a rede %d%% do tempo, esperando o cartão %d%%.", human((sh.received - r0) * 1000.0 / ms).c_str(), (int)sh.lanes, (int)((sh.waitNet - n0) * 100 / ms), (int)((sh.waitCard - c0) * 100 / ms)); };
         logf("Começou: %s -> %s (%s)%s", j.src.path.c_str(), j.dest.label.c_str(), human((double)j.bytesTotal()).c_str(), j.resumed ? ", continuando" : "");
         try {
             runJob(j);
             j.state = Job::Ok;
             plat::remove(j.stateFile()); plat::remove(j.stateFile() + ".tmp");
-            logf("PRONTO: %s em %lld s (%d gravados, %d pulados)", j.src.name.c_str(), (long long)(plat::nowMs() - t0) / 1000, j.written, j.skipped);
+            logf("PRONTO: %s em %lld s (%d gravados, %d pulados)", j.src.name.c_str(), (long long)(plat::nowMs() - t0) / 1000, j.written, j.skipped); stats();
         } catch (Cancelled&) {
-            j.state = Job::Paused; save(j); logf("Parado pelo usuário: %s", j.src.name.c_str());
+            j.state = Job::Paused; save(j); logf("Parado pelo usuário: %s", j.src.name.c_str()); stats();
         } catch (std::exception& x) {
             j.state = Job::Failed; j.error = x.what();
             if (j.cur < 0 && !j.bytesDone()) { plat::remove(j.stateFile()); plat::remove(j.stateFile() + ".tmp"); } else save(j);

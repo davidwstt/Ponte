@@ -2,10 +2,23 @@
 #include "../core/i18n.h"
 #include <cstring>
 #include <switch.h>
-int main() {
+#include <curl/curl.h>
+bool httpsGet(const std::string&, std::string&, size_t, Shared&);
+// o arquivo deste app no SD ("" se não der para saber)
+static std::string selfPath(int n, char** a) {
+    std::string s = n > 0 && a && a[0] ? a[0] : "";
+    if (startsWith(s, "sdmc:")) s.erase(0, 5);
+    for (const std::string& p : {s, std::string("/switch/ponte/ponte.nro"), std::string("/switch/ponte.nro")}) if (startsWith(p, "/") && endsWith(lower(p), ".nro") && plat::stat(p).exists) return p;
+    return "";
+}
+int main(int argc, char** argv) {
     appletLockExit();                                        // fechar pelo HOME: dá tempo de guardar o ponto
-    static const SocketInitConfig net = {0x8000, 0x80000, 0x20000, 0x200000, 0x2400, 0xA500, 4, 3, BsdServiceType_User};
-    bool netOk = R_SUCCEEDED(socketInitialize(&net)) || R_SUCCEEDED(socketInitializeDefault());
+    // {envio, recepção, máximo de envio, máximo de recepção, udp, udp, folga, sessões}: 4 conexões baixando juntas, cada uma com sua sessão
+    static const SocketInitConfig net = {0x8000, 0x100000, 0x20000, 0x200000, 0x2400, 0xA500, 8, 8, BsdServiceType_User};
+    static const SocketInitConfig less = {0x8000, 0x80000, 0x20000, 0x200000, 0x2400, 0xA500, 4, 6, BsdServiceType_User};
+    bool netOk = R_SUCCEEDED(socketInitialize(&net)) || R_SUCCEEDED(socketInitialize(&less)) || R_SUCCEEDED(socketInitializeDefault());
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    nifmInitialize(NifmServiceType_User);
     plInitialize(PlServiceType_User);
     Canvas c;
     auto fonts = [&c] {
@@ -27,9 +40,11 @@ int main() {
     }
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); PadState pad; padInitializeDefault(&pad); PadRepeater rep; padRepeaterInitialize(&rep, 18, 4);
     Framebuffer fb; framebufferCreate(&fb, nwindowGetDefault(), Canvas::W, Canvas::H, PIXEL_FORMAT_RGBA_8888, 2); framebufferMakeLinear(&fb);
-    logf("Ponte 1.2, por Davidwstt (youtube.com/@Davidwstt), aberta. Sistema %u.%u.%u%s", HOSVER_MAJOR(hosversionGet()), HOSVER_MINOR(hosversionGet()), HOSVER_MICRO(hosversionGet()), netOk ? "" : ". REDE NÃO ABRIU");
+    logf("Ponte " PONTE_VERSION ", por Davidwstt (youtube.com/@Davidwstt), aberta. Sistema %u.%u.%u%s", HOSVER_MAJOR(hosversionGet()), HOSVER_MINOR(hosversionGet()), HOSVER_MICRO(hosversionGet()), netOk ? "" : ". REDE NÃO ABRIU");
     {
-        App app; fonts(); app.langChanged = fonts;
+        App app; fonts(); app.langChanged = fonts; const std::string self = selfPath(argc, argv);
+        app.signal = [] { NifmInternetConnectionType t; u32 s = 0; NifmInternetConnectionStatus st; if (R_FAILED(nifmGetInternetConnectionStatus(&t, &s, &st))) return -2; return t == NifmInternetConnectionType_WiFi ? (int)s : -1; };
+        app.https = httpsGet; app.self = self; if (netOk) app.lookForUpdate();
         app.keyboard = [](const std::string& title, std::string& text) {
             SwkbdConfig k; char out[128] = {}; if (R_FAILED(swkbdCreate(&k, 0))) return false;
             swkbdConfigMakePresetDefault(&k); swkbdConfigSetHeaderText(&k, title.c_str()); swkbdConfigSetInitialText(&k, text.c_str()); swkbdConfigSetStringLenMax(&k, 100);
@@ -53,9 +68,10 @@ int main() {
                 framebufferEnd(&fb);
             } else svcSleepThread(16666667);
         }
+        if (app.relaunch && envHasNextLoad()) { std::string p = "sdmc:" + self, q = "\"" + p + "\""; envSetNextLoad(p.c_str(), q.c_str()); }
         app.requestStop(); appletSetMediaPlaybackState(false); appletSetAutoSleepDisabled(false); appletSetCpuBoostMode(ApmCpuBoostMode_Normal);
     }
     logf("Ponte fechada.");
-    framebufferClose(&fb); plExit(); socketExit(); appletUnlockExit();
+    framebufferClose(&fb); plExit(); nifmExit(); curl_global_cleanup(); socketExit(); appletUnlockExit();
     return 0;
 }

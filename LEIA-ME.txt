@@ -1,4 +1,4 @@
-﻿PONTE - passa arquivos do PC para o Switch e já instala
+﻿﻿PONTE - passa arquivos do PC para o Switch e já instala
 
 PRIMEIRA VEZ
 1. Abra a pasta COPIAR_PARA_O_SD.
@@ -44,3 +44,11 @@ DEU ERRO?
 CRÉDITOS
 Um projeto de Davidwstt. Se inscreva no canal!
 https://www.youtube.com/@Davidwstt
+
+ATUALIZAR
+   Ao abrir, com internet, o Ponte vê se saiu versão nova.
+   Se saiu, ele pergunta. Escolha "Atualizar agora" e pronto.
+
+MAIS RÁPIDO
+   Use o FTP Everything 1.1 ou mais novo no PC.
+   Wi-Fi de 5 GHz, ou cabo de rede na base do Switch.

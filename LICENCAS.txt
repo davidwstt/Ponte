@@ -2,5 +2,7 @@ Ponte usa:
 - miniz 1.15 (tinfl), de Rich Geldreich: domínio público (Unlicense).
 - stb_truetype, de Sean Barrett (cópia do Dear ImGui): domínio público ou MIT.
 - libnx, de switchbrew e colaboradores: licença ISC.
+- curl, de Daniel Stenberg e colaboradores: licença curl (tipo MIT).
+- zlib, de Jean-loup Gailly e Mark Adler: licença zlib.
 A instalação de NSP foi escrita a partir da documentação pública do switchbrew.
 Nenhum código de Sphaira, DBI, Tinfoil ou Awoo foi copiado.

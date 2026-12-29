@@ -58,6 +58,20 @@ static const char* const Rows[][L_COUNT] = {
 {"apareceu um arquivo com esse nome no SD, e não vou apagar sem perguntar: %s", "a file with this name appeared on the SD, and I will not delete it without asking: %s", "apareció un archivo con ese nombre en la SD y no lo borraré sin preguntar: %s", "同じ名前のファイルがSDにあります。確認なしでは削除しません: %s", "SD 卡上出现了同名文件，未经确认不会删除：%s"},
 {"o arquivo chegou diferente do original duas vezes: %s", "the file arrived different from the original twice: %s", "el archivo llegó distinto del original dos veces: %s", "ファイルが2回とも元と一致しませんでした: %s", "文件两次都与原件不一致：%s"},
 {"sem espaço no SD", "SD card is full", "sin espacio en la SD", "SDの空き容量なし", "SD 卡空间不足"},
+// ---- velocidade
+{"Quem segura agora: o Wi-Fi do Switch (sinal %d de 3).", "Limited now by: the Switch Wi-Fi (signal %d of 3).", "Lo que frena ahora: el Wi-Fi de la Switch (señal %d de 3).", "現在の制限：SwitchのWi-Fi（電波 %d / 3）", "当前瓶颈：Switch 的 Wi-Fi（信号 %d / 3）"},
+{"Quem segura agora: a rede.", "Limited now by: the network.", "Lo que frena ahora: la red.", "現在の制限：ネットワーク", "当前瓶颈：网络"},
+{"Quem segura agora: o cartão SD, gravando.", "Limited now by: the SD card, writing.", "Lo que frena ahora: la tarjeta SD, grabando.", "現在の制限：SDカードの書き込み", "当前瓶颈：SD 卡写入"},
+{"Para ir mais rápido: Wi-Fi de 5 GHz perto do roteador, ou cabo de rede na base.", "To go faster: 5 GHz Wi-Fi near the router, or a network cable on the dock.", "Para ir más rápido: Wi-Fi de 5 GHz cerca del router, o cable de red en la base.", "速くするには：ルーター近くで5GHz Wi-Fi、またはドックに有線LAN", "想更快：靠近路由器使用 5 GHz Wi-Fi，或在底座上接网线"},
+// ---- atualização
+{"não consegui baixar a versão nova. Tente mais tarde", "could not download the new version. Try again later", "no pude descargar la versión nueva. Inténtalo más tarde", "新しいバージョンをダウンロードできませんでした。あとで試してください", "无法下载新版本，请稍后再试"},
+{"a versão nova chegou diferente do original; não troquei nada", "the new version arrived different from the original; nothing was changed", "la versión nueva llegó distinta del original; no cambié nada", "新しいバージョンが元と一致しませんでした。何も変更していません", "新版本与原件不一致，未做任何更改"},
+{"Versão nova", "New version", "Versión nueva", "新しいバージョン", "新版本"},
+{"Saiu o Ponte %s. Você tem o %s.", "Ponte %s is out. You have %s.", "Salió Ponte %s. Tienes la %s.", "Ponte %s が公開されました。現在は %s です。", "Ponte %s 已发布，当前版本为 %s。"},
+{"Baixa do site oficial e confere antes de trocar. Suas cópias paradas e o endereço continuam guardados.", "It downloads from the official site and verifies before replacing. Your stopped copies and the address stay saved.", "Descarga del sitio oficial y verifica antes de reemplazar. Tus copias detenidas y la dirección siguen guardadas.", "公式サイトからダウンロードし、確認してから置き換えます。中断したコピーとアドレスは保存されたままです。", "从官方网站下载，并在替换前进行校验。已停止的复制和地址会保留。"},
+{"Atualizar agora", "Update now", "Actualizar ahora", "今すぐ更新", "立即更新"}, {"Agora não", "Not now", "Ahora no", "あとで", "暂不"},
+{"Baixando a versão %s...", "Downloading version %s...", "Descargando la versión %s...", "バージョン %s をダウンロード中...", "正在下载版本 %s..."},
+{"Pronto! O Ponte %s está instalado.", "Done! Ponte %s is installed.", "¡Listo! Ponte %s está instalado.", "完了！Ponte %s をインストールしました。", "完成！Ponte %s 已安装。"}, {"Abrir a versão nova", "Open the new version", "Abrir la versión nueva", "新しいバージョンを開く", "打开新版本"},
 // ---- fases
 {"Olhando", "Checking", "Revisando", "確認中", "正在查看"}, {"Copiando", "Copying", "Copiando", "コピー中", "正在复制"}, {"Conferindo", "Verifying", "Verificando", "検証中", "正在校验"},
 {"Instalando", "Installing", "Instalando", "インストール中", "正在安装"}, {"Registrando", "Registering", "Registrando", "登録中", "正在注册"},

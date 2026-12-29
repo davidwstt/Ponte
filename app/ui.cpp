@@ -19,7 +19,15 @@ App::App() {
 }
 App::~App() { requestStop(); }
 void App::resetEngine() { eng.reset(); eng.reset(new Engine(host)); }
-void App::requestStop() { if (eng) eng->sh.cancel = true; if (th.joinable()) th.join(); }
+void App::requestStop() { ush.cancel = true; if (eng) eng->sh.cancel = true; if (th.joinable()) th.join(); if (uth.joinable()) uth.join(); }
+void App::lookForUpdate() {
+    if (!https || self.empty() || uth.joinable()) return;
+    Update::recover(self);
+    uth = std::thread([this] {
+        try { if (fresh.check([this](const std::string& u, std::string& o, size_t m) { return https(u, o, m, ush); })) { logf("Versão nova no site: %s (esta é a %s).", fresh.version.c_str(), PONTE_VERSION); found = 1; } }
+        catch (std::exception& x) { logf("Atualização: %s", x.what()); }
+    });
+}
 void App::saveHost() {
     std::string e, s = host.addr + ":" + std::to_string(host.port) + "\nlang=" + LangCode[g_lang] + "\n"; plat::mkdirs("/switch/ponte");
     if (auto f = plat::open(CFG, (int64_t)s.size(), true, e)) { plat::write(f, 0, s.data(), s.size(), e); plat::flush(f); plat::close(f); }
@@ -66,7 +74,7 @@ int App::confl() const { int n = 0; for (auto& j : jobs) n += j.conflicts(); ret
 void App::beginCopy() {
     if (need > have) return;
     if (confl()) { screen = Conflict; menu = 0; return; }
-    screen = Copy; copying = true; t0 = lastT = plat::nowMs(); lastB = 0; speed = 0; eng->sh.received = 0; eng->sh.drops = 0;
+    screen = Copy; copying = true; t0 = lastT = plat::nowMs(); lastB = 0; speed = 0; eng->sh.received = 0; eng->sh.drops = 0; eng->sh.waitNet = 0; eng->sh.waitCard = 0; lastNet = lastCard = 0; netPct = cardPct = 0;
     if (awake) awake(true);
     start("", [this] { eng->run(jobs); }, [this] { copying = false; if (awake) awake(false); marked.clear(); sel = top = 0; screen = Result; resetEngine(); });
 }
@@ -77,12 +85,13 @@ bool App::update(uint32_t k) {
     if (after && !busy) { if (th.joinable()) th.join(); auto f = after; after = nullptr; f(); return !leaving; }
     if (copying) {
         int64_t now = plat::nowMs();
-        if (now - lastT >= 1000) { uint64_t b = eng->sh.received; double v = (b - lastB) * 1000.0 / (now - lastT); speed = lastB || speed ? speed * .7 + v * .3 : v; lastB = b; lastT = now; }
+        if (now - lastT >= 1000) { uint64_t b = eng->sh.received; double v = (b - lastB) * 1000.0 / (now - lastT); speed = lastB || speed ? speed * .7 + v * .3 : v; lastB = b; int64_t dt = now - lastT, n = eng->sh.waitNet, d = eng->sh.waitCard; netPct = (int)((n - lastNet) * 100 / dt); cardPct = (int)((d - lastCard) * 100 / dt); lastNet = n; lastCard = d; lastT = now; if (signal) wifi = signal(); }
         if (screen == Copy && (k & K_B)) { screen = AskStop; menu = 0; }
         else if (screen == AskStop) { if (k & (K_UP | K_DOWN)) menu ^= 1; if (k & K_B) screen = Copy; else if (k & K_A) { if (menu) eng->sh.cancel = true; screen = Copy; } }
         return true;
     }
-    if (busy) { if (k & K_B) eng->sh.cancel = true; return true; }
+    if (busy) { if (k & K_B) { eng->sh.cancel = true; if (screen == AskUpdate) ush.cancel = true; } return true; }
+    if (found == 1 && (screen == Address || screen == Browse)) { found = 2; before = screen; screen = AskUpdate; menu = 0; msg.clear(); return true; }   // só com o app parado
     auto move = [&](int n) { if (n <= 0) return; if (k & K_UP) sel = sel ? sel - 1 : n - 1; if (k & K_DOWN) sel = sel + 1 < n ? sel + 1 : 0; if (k & K_L) sel = std::max(0, sel - Rows); if (k & K_R) sel = std::min(n - 1, sel + Rows); };
     switch (screen) {
     case Address:
@@ -129,6 +138,13 @@ bool App::update(uint32_t k) {
             toPlan(); beginCopy();
         }
         break;
+    case AskUpdate:
+        if (k & (K_UP | K_DOWN)) menu ^= 1;
+        if ((k & K_B) || ((k & K_A) && menu)) screen = before;
+        else if (k & K_A) { ush.cancel = false; start(tr("Baixando a versão %s...", fresh.version.c_str()), [this] { fresh.install([this](const std::string& u, std::string& o, size_t m) { return https(u, o, m, ush); }, self); }, [this] {
+            if (failure.empty()) { logf("Atualizada para a %s.", fresh.version.c_str()); screen = Updated; } else { msg = failure; screen = before; } }); }
+        break;
+    case Updated: if (k & K_A) { relaunch = true; return false; } break;
     case Result: move((int)jobs.size()); if (k & (K_A | K_B)) { jobs.clear(); openFolder(cwd); } break;
     default: break;
     }
@@ -153,7 +169,7 @@ static void drawCredit(Canvas& c) {
     for (int j = -18; j <= 18; j++) c.rect(x + lw / 2 - 14, y + lh / 2 + j, (18 - (j < 0 ? -j : j)) * 34 / 18, 1, {255, 255, 255});
     c.text(x + lw + 24, y - 4, size, {255, 255, 255}, name);
     mid(410, 40, {230, 230, 230}, "youtube.com/@Davidwstt"); mid(470, 30, {255, 80, 80}, T("Se inscreva no canal!"));
-    mid(660, 26, {160, 160, 160}, std::string("ZL:  Idioma / Language / 言語 / 语言  -  ") + LangName[g_lang]);
+    mid(120, 24, {110, 110, 110}, PONTE_VERSION); mid(660, 26, {160, 160, 160}, std::string("ZL:  Idioma / Language / 言語 / 语言  -  ") + LangName[g_lang]);
     mid(590, 34, {255, 255, 255}, T("Pressione A para continuar"));
 }
 
@@ -194,6 +210,10 @@ void App::draw(Canvas& c) {
         for (size_t i = 0; i < jobs.size() && i < 3; i++) { c.text(70, y + 8, 28, TXT, jobs[i].src.name, 760); c.text(850, y + 8, 28, WARN, jobs[i].note, 380); y += 42; }
         if (jobs.size() > 3) c.text(70, y + 8, 26, DIM, tr("e mais %d", (int)jobs.size() - 3));
         choice(350, {"Continuar de onde parou", "Agora não (fica guardada)", "Desistir e apagar os pedaços"}); break; }
+    case AskUpdate: {
+        frame(c, "Versão nova", {{"A", "Escolher"}, {"B", "Voltar"}}); int y = para(120, 40, OKC, tr("Saiu o Ponte %s. Você tem o %s.", fresh.version.c_str(), PONTE_VERSION));
+        para(y + 14, 28, DIM, "Baixa do site oficial e confere antes de trocar. Suas cópias paradas e o endereço continuam guardados."); choice(330, {"Atualizar agora", "Agora não"}); break; }
+    case Updated: frame(c, "Versão nova", {{"A", "Abrir a versão nova"}}); para(200, 44, OKC, tr("Pronto! O Ponte %s está instalado.", fresh.version.c_str())); break;
     case AskForget: frame(c, "Desistir?", {{"A", "Escolher"}, {"B", "Voltar"}}); para(130, 34, TXT, "Isso apaga só o pedaço que ficou pela metade. O que já foi copiado inteiro continua no SD."); choice(330, {"Não, voltar", "Sim, apagar os pedaços"}); break;
     case Plan: {
         bool room = need <= have; bool canDest = !jobs[sel].resumed && jobs[sel].options.size() > 1;
@@ -223,7 +243,9 @@ void App::draw(Canvas& c) {
         c.text(50, 390, 30, TXT, tr("%s de %s", human((double)d).c_str(), human((double)t).c_str()));
         if (eng->sh.cancel) para(450, 32, WARN, "Parando e guardando o ponto...");
         else if (eng->sh.retry) { int y = para(450, 34, WARN, tr("A conexão caiu. Tentando de novo (%d)...", (int)eng->sh.retry)); y = para(y, 26, DIM, tr("Motivo: %s", eng->sh.getNet().c_str())); para(y + 6, 26, DIM, "Não precisa fazer nada: quando a rede voltar, continua do mesmo ponto."); }
-        else { c.text(50, 450, 34, TXT, speed > 0 ? tr("Velocidade: %s/s", human(speed).c_str()) : T(std::string("Velocidade: medindo..."))); if (speed > 1024) c.text(560, 450, 34, TXT, tr("Falta: %s", dur((int64_t)((t - std::min(d, t)) / speed)).c_str())); if (eng->sh.drops) c.text(50, 505, 26, DIM, tr("Quedas de conexão já resolvidas: %d", (int)eng->sh.drops)); }
+        else { c.text(50, 450, 34, TXT, speed > 0 ? tr("Velocidade: %s/s", human(speed).c_str()) : T(std::string("Velocidade: medindo..."))); if (speed > 1024) c.text(560, 450, 34, TXT, tr("Falta: %s", dur((int64_t)((t - std::min(d, t)) / speed)).c_str())); if (speed > 0 && netPct >= 40) { c.text(50, 548, 26, wifi == 0 || wifi == 1 ? WARN : DIM, wifi >= 0 ? tr("Quem segura agora: o Wi-Fi do Switch (sinal %d de 3).", wifi) : T(std::string("Quem segura agora: a rede."))); if (wifi >= 0) c.text(50, 580, 22, DIM, T("Para ir mais rápido: Wi-Fi de 5 GHz perto do roteador, ou cabo de rede na base."), 1180); }
+            else if (speed > 0 && cardPct >= 30) c.text(50, 548, 26, DIM, T("Quem segura agora: o cartão SD, gravando."));
+            if (eng->sh.drops) c.text(50, 505, 26, DIM, tr("Quedas de conexão já resolvidas: %d", (int)eng->sh.drops)); }
         c.text(50, 610, 24, DIM, T("Não aperte HOME nem coloque o Switch para dormir.")); break; }
     case Result: {
         bool all = true, paused = false; for (auto& j : jobs) { if (j.state != Job::Ok) all = false; if (j.state == Job::Paused) paused = true; }
